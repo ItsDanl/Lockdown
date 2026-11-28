@@ -295,19 +295,24 @@ def build_shell(room, pit=None):
 
 
 def build_ceiling_lights(room, sec_id):
-    rows = 1 if room.width <= 800 else (2 if room.width <= 1600 else 3)
+    # Spacing, reach and brightness grow with LAYOUT_SCALE so each spot is lit by as many lights as before;
+    # denser lights overflow Virtual Shadow Maps' per-pixel light limit.
+    k = LAYOUT_SCALE
+    step = LIGHT_STEP * k
+    base_w = room.width / k
+    rows = 1 if base_w <= 800 else (2 if base_w <= 1600 else 3)
     xs = []
-    x = room.x0 + LIGHT_STEP / 2
+    x = room.x0 + step / 2
     while x < room.x1:
         xs.append(x)
-        x += LIGHT_STEP
+        x += step
     n = 0
     for x in xs:
         for r in range(rows):
             y = room.width * (r + 0.5) / rows - room.width / 2
             n += 1
             make_light(unreal.PointLight, "Light_S%d_%s_%02d" % (sec_id, room.tag.split("_")[-1], n),
-                       vec(x, y, ROOM_H - 30), LIGHT_COLOR, LIGHT_INTENSITY, LIGHT_ATTEN)
+                       vec(x, y, ROOM_H - 30), LIGHT_COLOR, LIGHT_INTENSITY * k * k, LIGHT_ATTEN * k)
 
 
 def hazard_stripes(room, count=3):
