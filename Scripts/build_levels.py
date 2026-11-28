@@ -6,7 +6,7 @@ Run inside the Unreal Editor (UE 5.6):
 
 Idempotent: existing maps / material instances are deleted or reused and rebuilt.
 
-LAYOUT (cm, +X = forward through the facility, Y centred on 0, Z up, floor top = 0)
+LAYOUT (cm, before LAYOUT_SCALE; +X = forward through the facility, Y centred on 0, Z up, floor top = 0)
 ---------------------------------------------------------------------------------
 Every section = Hazard corridor -> Security area -> Control room (-> gate).
 Rooms are separated by 50cm thick bulkheads, each with a 400x400 doorway centred on Y=0.
@@ -31,8 +31,9 @@ CUBE_PATH = "/Engine/BasicShapes/Cube.Cube"
 BASIC_MAT_PATH = "/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"
 
 T = 50.0               # wall / floor / ceiling thickness
+LAYOUT_SCALE = 1.75    # multiplies room sizes and placements in SECTIONS (not heights)
 CORRIDOR_W = 500.0
-ROOM_H = 450.0         # interior floor-to-ceiling
+ROOM_H = 600.0         # interior floor-to-ceiling
 DOOR_W = 400.0
 DOOR_H = 400.0
 FLOOR_T = T            # slab thickness below Z=0
@@ -50,6 +51,7 @@ HAZARD_H = 200.0
 GATE_Z = 0.0
 TERMINAL_Z = 0.0
 PICKUP_Z = 70.0
+TURRET_DETECTION_RANGE = 3500.0  # C++ default (2000) is too short for the scaled rooms
 
 LIGHT_STEP = 800.0
 LIGHT_INTENSITY = 60.0   # candelas
@@ -107,6 +109,29 @@ SECTIONS = [
         terminals=[(1100, -400), (1100, 400)],
     ),
 ]
+
+def scaled_section(sec):
+    """Copy of a SECTIONS entry with room sizes and floor placements multiplied by LAYOUT_SCALE.
+    Heights are not scaled so cover still matches the player."""
+    k = LAYOUT_SCALE
+    out = dict(sec)
+    for key in ("haz_len", "sec_len", "sec_w", "ctl_len", "ctl_w"):
+        out[key] = sec[key] * k
+    out["haz_w"] = CORRIDOR_W * k
+    if "pit" in sec:
+        out["pit"] = (sec["pit"][0] * k, sec["pit"][1] * k)
+    out["hazards"] = [(kind, rk, dx * k, dy * k, lx * k, ly * k) for kind, rk, dx, dy, lx, ly in sec["hazards"]]
+    out["cover"] = [(dx * k, dy * k, (sx * k, sy * k, sz)) for dx, dy, (sx, sy, sz) in sec["cover"]]
+    out["turrets"] = [(t[0], t[1] * k, t[2] * k) + tuple(t[3:]) for t in sec["turrets"]]
+    out["red_lights"] = [(dx * k, dy * k) for dx, dy in sec["red_lights"]]
+    out["pickups"] = [(kind, rk, dx * k, dy * k) for kind, rk, dx, dy in sec["pickups"]]
+    for key in ("terminal",):
+        if key in sec:
+            out[key] = (sec[key][0] * k, sec[key][1] * k)
+    if "terminals" in sec:
+        out["terminals"] = [(dx * k, dy * k) for dx, dy in sec["terminals"]]
+    return out
+
 
 # --------------------------------------------------------------------------- globals
 actor_sub = None
@@ -301,6 +326,7 @@ def spawn_turret(name, ttype, x, y, yaw):
     spawn_pedestal(name.replace("Turret", "Pedestal"), x, y)
     t = spawn_class(load_cls("Turret"), name, "Turrets", vec(x, y, PEDESTAL_H), rot(yaw=yaw))
     t.set_editor_property("turret_type", getattr(unreal.TurretType, ttype))
+    t.set_editor_property("detection_range", TURRET_DETECTION_RANGE)
     return t
 
 
@@ -324,7 +350,7 @@ def spawn_pickup(name, kind, x, y):
 def build_section(sec, x0):
     """Builds one section starting at x0 (hazard interior start). Returns the x where the next section begins."""
     sid = sec["id"]
-    haz = Room("S%d_Hazard" % sid, x0, sec["haz_len"], CORRIDOR_W)
+    haz = Room("S%d_Hazard" % sid, x0, sec["haz_len"], sec["haz_w"])
     scr = Room("S%d_Security" % sid, haz.x1 + T, sec["sec_len"], sec["sec_w"])
     ctl = Room("S%d_Control" % sid, scr.x1 + T, sec["ctl_len"], sec["ctl_w"])
     rooms = {"haz": haz, "sec": scr, "ctl": ctl}
@@ -399,7 +425,7 @@ def build_facility():
     bounds = []
     for sec in SECTIONS:
         start = x
-        x, rooms = build_section(sec, x)
+        x, rooms = build_section(scaled_section(sec), x)
         bounds.append((sec["id"], start, x, rooms))
 
     spawn_class(unreal.PlayerStart, "PlayerStart_S1", "Geometry", vec(300, 0, 100))
