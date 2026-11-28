@@ -15,7 +15,10 @@ public class Lockdown : ModuleRules
 			"EnhancedInput",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"AIModule",
+			"GameplayTasks",
+			"NavigationSystem"
 		});
 	}
 }

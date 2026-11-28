@@ -52,6 +52,10 @@ UENUM(BlueprintType) enum class EMatchResult : uint8 { None, Won, LostHealth, Lo
 - `ASecurityDrone` (World/): ATurret subclass (Small preset, no pedestal, rotors). Loops `TArray<FVector> PatrolPoints`
   (MakeEditWidget, relative to placement) at PatrolSpeed while Idle; hovers and shoots while the sight is alert.
   Terminals disable it like a turret; a disabled drone sinks to the floor.
+- `ASecurityDog` (World/): ACharacter + AAIController (auto-possessed) + USightComponent + UHealthComponent (75).
+  Suspicious: stops and stares. Alerted: `MoveToLocation(Sight->GetAimLocation())` every RepathInterval at ChaseSpeed 480
+  (player is 600), bites for 15 within BiteRange (1s cooldown). Idle again: walks home. Parts block only Visibility (rifle hits).
+  Needs a NavMeshBoundsVolume; RecastNavMesh RuntimeGeneration=Dynamic so opened gates update the nav mesh.
 - `ATerminal` (World/): has HealthComponent (100). `UPROPERTY(EditInstanceOnly) TArray<ATurret*> ControlledTurrets;`
   `UPROPERTY(EditInstanceOnly) ALevelGate* GateToOpen;` On destroyed: Disable all turrets, open gate, notify GameMode.
 - `ALevelGate` (World/): door that slides open (timeline-free: interp in Tick only while opening).
@@ -77,7 +81,7 @@ via WidgetTree->ConstructWidget) so no WBP assets are required. Clean dark sci-f
 - `ULockdownButton` helper optional.
 
 ## Build / dependencies
-Build.cs public deps: Core, CoreUObject, Engine, InputCore, EnhancedInput, UMG, Slate, SlateCore. UE 5.6 APIs only
+Build.cs public deps: Core, CoreUObject, Engine, InputCore, EnhancedInput, UMG, Slate, SlateCore, AIModule, GameplayTasks, NavigationSystem. UE 5.6 APIs only
 (e.g. use `TObjectPtr<>` for UPROPERTY pointers, `GetWorldTimerManager()`, `UEnhancedInputLocalPlayerSubsystem`).
 We CANNOT compile in the sandbox: be conservative, double-check every include path and API signature you use.
 Each agent owns only its listed files; if you need something from another agent's class, use only the API in this doc.

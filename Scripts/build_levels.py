@@ -52,6 +52,9 @@ GATE_Z = 0.0
 TERMINAL_Z = 0.0
 PICKUP_Z = 70.0
 DRONE_Z = 380.0
+DOG_Z = 60.0           # capsule half height + clearance
+NAV_MARGIN = 500.0
+NAV_BRUSH = 200.0      # default box volume brush size
 TURRET_DETECTION_RANGE = 3500.0  # C++ default (2000) is too short for the scaled rooms
 
 LIGHT_STEP = 800.0
@@ -76,6 +79,7 @@ SECTIONS = [
                (1300, 250, (150, 150, 150)), (1350, 100, (150, 150, 150))],
         turrets=[("SMALL", 1650, -500, 160), ("SMALL", 1650, 500, 200)],
         drones=[("sec", 300, -550, [(1100, 0), (1100, 1100), (0, 1100)])],
+        dogs=[("ctl", 500, -250, 180)],
         red_lights=[(600, -600), (600, 600), (1500, -600), (1500, 600)],
         pickups=[("overcharge", "haz", 1350, 0), ("grenade", "sec", 300, -550), ("health", "ctl", 300, 250)],
         terminal=(800, 0),
@@ -91,6 +95,7 @@ SECTIONS = [
         turrets=[("SMALL", 2700, 150, 180, "haz"),     # watches the pit and the acid
                  ("MEDIUM", 1500, -550, 160), ("MEDIUM", 1500, 550, 200), ("SMALL", 1100, 720, 215)],
         drones=[("haz", 300, 0, [(2200, 0)]), ("sec", 150, 500, [(1600, 0), (1600, -1000), (0, -1000)])],
+        dogs=[("sec", 1700, -300, 180)],
         red_lights=[(500, -700), (500, 700), (1300, -700), (1300, 700)],
         pickups=[("grenade", "haz", 1550, 0), ("health", "sec", 150, -650), ("grenade", "sec", 300, 650),
                  ("health", "ctl", 300, -250)],
@@ -107,6 +112,7 @@ SECTIONS = [
         turrets=[("LARGE", 2700, -800, 170), ("LARGE", 2700, 800, 190), ("MEDIUM", 2500, 0, 180),
                  ("SMALL", 1800, -1050, 150), ("SMALL", 1800, 1050, 210)],
         drones=[("sec", 600, -800, [(2000, 0)]), ("sec", 2600, 800, [(-2000, 0)])],
+        dogs=[("sec", 2900, -400, 180), ("sec", 2900, 400, 180)],
         red_lights=[(500, -1000), (500, 1000), (1500, -1000), (1500, 1000), (2500, -1000), (2500, 1000)],
         pickups=[("overcharge", "haz", 1500, 0), ("health", "sec", 200, -1000), ("grenade", "sec", 200, 1000),
                  ("health", "ctl", 300, 0)],
@@ -128,6 +134,7 @@ def scaled_section(sec):
     out["cover"] = [(dx * k, dy * k, (sx * k, sy * k, sz)) for dx, dy, (sx, sy, sz) in sec["cover"]]
     out["turrets"] = [(t[0], t[1] * k, t[2] * k) + tuple(t[3:]) for t in sec["turrets"]]
     out["drones"] = [(rk, dx * k, dy * k, [(px * k, py * k) for px, py in pts]) for rk, dx, dy, pts in sec.get("drones", [])]
+    out["dogs"] = [(rk, dx * k, dy * k, yaw) for rk, dx, dy, yaw in sec.get("dogs", [])]
     out["red_lights"] = [(dx * k, dy * k) for dx, dy in sec["red_lights"]]
     out["pickups"] = [(kind, rk, dx * k, dy * k) for kind, rk, dx, dy in sec["pickups"]]
     for key in ("terminal",):
@@ -357,6 +364,20 @@ def spawn_drone(name, x, y, patrol):
     return d
 
 
+def spawn_dog(name, x, y, yaw):
+    d = spawn_class(load_cls("SecurityDog"), name, "Dogs", vec(x, y, DOG_Z), rot(yaw=yaw))
+    d.get_component_by_class(unreal.SightComponent).set_editor_property("detection_range", TURRET_DETECTION_RANGE)
+    return d
+
+
+def spawn_nav_bounds(x0, x1, half_w):
+    """One volume over the whole facility; RecastNavMesh is Dynamic (DefaultEngine.ini) so gates update it."""
+    nav = spawn_class(unreal.NavMeshBoundsVolume, "NavMeshBounds", "Navigation",
+                      vec((x0 + x1) / 2, 0, ROOM_H / 2))
+    size = (x1 - x0 + 2 * NAV_MARGIN, 2 * (half_w + NAV_MARGIN), ROOM_H + PIT_DEPTH + 2 * NAV_MARGIN)
+    nav.set_actor_scale3d(vec(size[0] / NAV_BRUSH, size[1] / NAV_BRUSH, size[2] / NAV_BRUSH))
+
+
 PICKUP_CLASSES = {"health": "HealthPickup", "overcharge": "OverchargePickup", "grenade": "GrenadeAmmoPickup"}
 
 
@@ -418,6 +439,10 @@ def build_section(sec, x0):
     for i, (rk, dx, dy, patrol) in enumerate(sec["drones"], 1):
         turrets.append(spawn_drone("Drone_S%d_%02d" % (sid, i), rooms[rk].x0 + dx, dy, patrol))
 
+    # --- dogs
+    for i, (rk, dx, dy, yaw) in enumerate(sec["dogs"], 1):
+        spawn_dog("Dog_S%d_%02d" % (sid, i), rooms[rk].x0 + dx, dy, yaw)
+
     # --- pickups
     for i, (kind, rk, dx, dy) in enumerate(sec["pickups"], 1):
         spawn_pickup("Pickup_%s_S%d_%02d" % (kind.capitalize(), sid, i), kind, rooms[rk].x0 + dx, dy)
@@ -448,6 +473,9 @@ def build_facility():
         start = x
         x, rooms = build_section(scaled_section(sec), x)
         bounds.append((sec["id"], start, x, rooms))
+
+    widest = max(max(r.width for r in rooms) for _, _, _, rooms in bounds)
+    spawn_nav_bounds(bounds[0][1], bounds[-1][2], widest / 2)
 
     spawn_class(unreal.PlayerStart, "PlayerStart_S1", "Geometry", vec(300, 0, 100))
 
