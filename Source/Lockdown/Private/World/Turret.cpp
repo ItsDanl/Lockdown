@@ -274,7 +274,7 @@ FRotator ATurret::ComputeDesiredAim(float DeltaSeconds)
 
 	// Idle: slow sine sweep across +-IdleSweepAngle.
 	IdlePhase += DeltaSeconds * IdleSweepSpeed;
-	return FRotator(0.f, IdleSweepAngle * FMath::Sin(IdlePhase), 0.f);
+	return FRotator(IdlePitch, IdleSweepAngle * FMath::Sin(IdlePhase), 0.f);
 }
 
 void ATurret::UpdateAim(float DeltaSeconds)
