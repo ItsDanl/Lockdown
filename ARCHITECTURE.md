@@ -20,6 +20,9 @@ UENUM(BlueprintType) enum class EMatchResult : uint8 { None, Won, LostHealth, Lo
 ## Components
 - `UHealthComponent` (Components/): MaxHealth, CurrentHealth, `ApplyDamage(float)`, `Heal(float)`, `HealToFull()`, `IsDead()`,
   `GetHealthPercent()`. Delegates: `FOnHealthChanged(float Current, float Max)`, `FOnDeath()`. Hooks owner's OnTakeAnyDamage.
+- `USightComponent` (Components/): shared enemy vision. Timer check: cone (DetectionRange 2000, HalfAngle 45°, only to
+  acquire) + line-of-sight traces. `ESightState` Idle → Suspicious → Alerted after ReactionDelay 0.5s → Idle after LoseSightTime 2s
+  unseen. `OnStateChanged(ESightState)`, `GetAimLocation()` (with lead), `HasFreshSight()`, `SetSightEnabled()`, `SetEye()`.
 - `UStatusEffectComponent` (Components/): `ApplyEffect(EStatusEffect, float Duration)` (refreshes timer if active), `HasEffect`,
   `GetRemainingTime(EStatusEffect)`, delegate `FOnStatusEffectsChanged()`. Timer per effect.
 
@@ -43,8 +46,7 @@ UENUM(BlueprintType) enum class EMatchResult : uint8 { None, Won, LostHealth, Lo
 ## World
 - `ATurret` (World/): base pawn-less AActor. ETurretType sets defaults (Small: 50 HP, fast fire 0.4s, turn fast;
   Medium: 100 HP, 1.0s; Large: 200 HP, 2.5s fires ATurretShell). Base damage per rifle hit = 25 (so medium = 4 hits).
-  Vision cone: DetectionRange 2000, HalfAngle 45°, line-of-sight trace, ReactionDelay 0.5s before first shot, forgets player
-  after LoseSightTime 2s. Idle sweep rotation when no target. `bIsDisabled` → stops; `Disable()` called by terminal.
+  Vision via `USightComponent` (eye = head pivot), fires while Alerted. Idle sweep rotation when no target. `bIsDisabled` → stops; `Disable()` called by terminal.
   Has UHealthComponent; on death explode + destroy. Visual: base cylinder + rotating head cube + barrel; light that turns red when alerted.
   `UPROPERTY ATerminal* ControllingTerminal` not needed — terminals hold turret refs.
 - `ATerminal` (World/): has HealthComponent (100). `UPROPERTY(EditInstanceOnly) TArray<ATurret*> ControlledTurrets;`
