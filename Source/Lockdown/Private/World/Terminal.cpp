@@ -25,8 +25,8 @@ namespace
 	constexpr float ScreenZ = 100.f;
 	constexpr float ScreenTiltPitch = -12.f;
 	constexpr float LightX = 90.f;
-	constexpr float LightZ = 100.f;
-	constexpr float FireballStartScale = 0.3f;
+	constexpr float TerminalLightZ = 100.f;
+	constexpr float TerminalFireballStartScale = 0.3f;
 	constexpr float HealthyThreshold = 0.6f;   // above this the screen stays "healthy"
 	constexpr float CriticalThreshold = 0.25f; // below this it is fully red
 }
@@ -55,7 +55,7 @@ ATerminal::ATerminal()
 
 	ScreenLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ScreenLight"));
 	ScreenLight->SetupAttachment(Root);
-	ScreenLight->SetRelativeLocation(FVector(LightX, 0.f, LightZ));
+	ScreenLight->SetRelativeLocation(FVector(LightX, 0.f, TerminalLightZ));
 	ScreenLight->SetAttenuationRadius(450.f);
 	ScreenLight->SetCastShadows(false);
 
@@ -181,7 +181,7 @@ void ATerminal::StartExplosion()
 	// Screen goes dark, a fireball + light flash sell the blast; then the actor is removed.
 	ScreenMesh->SetVisibility(false);
 	FireballMesh->SetVisibility(true);
-	FireballMesh->SetRelativeScale3D(FVector(FireballStartScale));
+	FireballMesh->SetRelativeScale3D(FVector(TerminalFireballStartScale));
 	ScreenLight->SetLightColor(ExplosionColor);
 	ScreenLight->SetIntensity(ExplosionLightIntensity);
 
@@ -212,6 +212,6 @@ void ATerminal::Tick(float DeltaSeconds)
 	ExplosionElapsed += DeltaSeconds;
 	const float Alpha = FMath::Clamp(ExplosionElapsed / FMath::Max(ExplosionFlashTime, KINDA_SMALL_NUMBER), 0.f, 1.f);
 	const float Grow = 1.f - FMath::Square(1.f - Alpha);
-	FireballMesh->SetRelativeScale3D(FVector(FMath::Lerp(FireballStartScale, ExplosionFireballScale, Grow)));
+	FireballMesh->SetRelativeScale3D(FVector(FMath::Lerp(TerminalFireballStartScale, ExplosionFireballScale, Grow)));
 	ScreenLight->SetIntensity(FMath::Lerp(ExplosionLightIntensity, 0.f, Alpha));
 }
