@@ -22,6 +22,15 @@ enum class ETurretType : uint8
 	Large
 };
 
+/** What an enemy's USightComponent currently knows about the player. */
+UENUM(BlueprintType)
+enum class ESightState : uint8
+{
+	Idle,        // nothing seen
+	Suspicious,  // seen, still inside ReactionDelay
+	Alerted      // reaction served; may attack
+};
+
 /** Outcome of a match. */
 UENUM(BlueprintType)
 enum class EMatchResult : uint8

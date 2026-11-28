@@ -9,6 +9,7 @@ class USceneComponent;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UHealthComponent;
+class USightComponent;
 class UMaterialInstanceDynamic;
 class UParticleSystem;
 class USoundBase;
@@ -16,18 +17,9 @@ class ATurretProjectile;
 class ATurretShell;
 class ALockdownCharacter;
 
-/** Internal alert state; drives light colour and firing. */
-enum class ETurretAlertState : uint8
-{
-	Idle,        // sweeping, nothing seen
-	Suspicious,  // saw the player, still inside ReactionDelay
-	Firing       // shooting
-};
-
 /**
- * Stationary sentry turret. Scans in a cone, needs line of sight (no seeing through walls),
- * waits ReactionDelay before the first shot, forgets the player after LoseSightTime.
- * Vision runs on a timer; Tick only interpolates the head rotation / light / effects.
+ * Stationary sentry turret. Vision comes from USightComponent; the turret fires while it is Alerted.
+ * Tick only interpolates the head rotation / light / effects.
  */
 UCLASS()
 class LOCKDOWN_API ATurret : public AActor
@@ -87,6 +79,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Lockdown|Components")
 	TObjectPtr<UHealthComponent> HealthComponent;
 
+	UPROPERTY(VisibleAnywhere, Category = "Lockdown|Components")
+	TObjectPtr<USightComponent> SightComponent;
+
 	// ---- Type presets ----
 	UPROPERTY(EditAnywhere, Category = "Lockdown|Turret")
 	ETurretType TurretType = ETurretType::Medium;
@@ -118,29 +113,6 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Lockdown|Turret")
 	TSubclassOf<ATurretShell> ShellClass;
-
-	// ---- Vision ----
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision")
-	float DetectionRange = 2000.f;
-
-	/** Half-angle of the vision cone in degrees (only used to ACQUIRE the player). */
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision", meta = (ClampMin = "1", ClampMax = "180"))
-	float HalfAngleDegrees = 45.f;
-
-	/** Seconds between sighting the player and the first shot. */
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision")
-	float ReactionDelay = 0.5f;
-
-	/** Seconds without line of sight before the turret gives up. */
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision")
-	float LoseSightTime = 2.f;
-
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision", meta = (ClampMin = "0.02"))
-	float VisionCheckInterval = 0.1f;
-
-	/** Seconds of target velocity added to the aim point (0 = no lead). */
-	UPROPERTY(EditAnywhere, Category = "Lockdown|Vision")
-	float LeadTime = 0.12f;
 
 	// ---- Aiming ----
 	/** RInterpTo speed while tracking. */
@@ -218,13 +190,9 @@ protected:
 	FLinearColor ExplosionColor = FLinearColor(1.f, 0.4f, 0.05f);
 
 private:
-	// Vision / state
-	void VisionCheck();
-	APawn* FindPlayerTarget() const;
-	bool IsInVisionCone(const FVector& Eye, const FVector& TargetLocation) const;
-	bool HasLineOfSight(const FVector& Eye, AActor* Target) const;
-	void SetAlertState(ETurretAlertState NewState);
-	void ForgetTarget();
+	UFUNCTION()
+	void HandleSightChanged(ESightState NewState);
+	bool IsAlert() const;
 
 	// Firing
 	void Fire();
@@ -252,17 +220,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FireballMID;
 
-	FTimerHandle VisionTimer;
 	FTimerHandle FireTimer;
 
-	ETurretAlertState AlertState = ETurretAlertState::Idle;
 	bool bIsDisabled = false;
 	bool bIsExploding = false;
-
-	TWeakObjectPtr<APawn> TargetPawn;
-	FVector LastKnownTargetLocation = FVector::ZeroVector;
-	float LastSeenTime = -1000.f;
-	float SuspicionStartTime = 0.f;
 
 	/** Current local (relative to actor) aim: Yaw drives YawPivot, Pitch drives PitchPivot. */
 	FRotator AimRotation = FRotator::ZeroRotator;

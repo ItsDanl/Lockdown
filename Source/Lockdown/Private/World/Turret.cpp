@@ -2,6 +2,7 @@
 
 #include "World/LockdownWorldHelpers.h"
 #include "Components/HealthComponent.h"
+#include "Components/SightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,7 +10,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Particles/ParticleSystem.h"
-#include "Player/LockdownCharacter.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "Weapons/TurretProjectile.h"
@@ -111,6 +111,9 @@ ATurret::ATurret()
 
 	HealthComponent = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
 
+	SightComponent = CreateDefaultSubobject<USightComponent>(TEXT("SightComponent"));
+	SightComponent->SetEye(PitchPivot);
+
 	ProjectileClass = ATurretProjectile::StaticClass();
 	ShellClass = ATurretShell::StaticClass();
 }
@@ -130,6 +133,7 @@ void ATurret::BeginPlay()
 	{
 		HealthComponent->OnDeath.AddDynamic(this, &ATurret::HandleDeath);
 	}
+	SightComponent->OnStateChanged.AddDynamic(this, &ATurret::HandleSightChanged);
 
 	EyeMID = LockdownWorld::ApplyTint(EyeMesh, IdleColor);
 	FireballMID = LockdownWorld::ApplyTint(FireballMesh, ExplosionColor);
@@ -139,10 +143,8 @@ void ATurret::BeginPlay()
 	StatusLight->SetLightColor(CurrentLightColor);
 	StatusLight->SetIntensity(CurrentLightIntensity);
 
-	// Randomise phases so a room of turrets does not sweep in lockstep or poll on the same frame.
+	// Randomise phase so a room of turrets does not sweep in lockstep.
 	IdlePhase = FMath::FRandRange(0.f, TwoPi);
-	GetWorldTimerManager().SetTimer(VisionTimer, this, &ATurret::VisionCheck, VisionCheckInterval, true,
-		FMath::FRandRange(0.f, VisionCheckInterval));
 }
 
 // ---------------------------------------------------------------- presets / setup
@@ -165,104 +167,18 @@ void ATurret::ConfigureHealth()
 	}
 }
 
-// ---------------------------------------------------------------- vision
+// ---------------------------------------------------------------- sight
 
-void ATurret::VisionCheck()
+bool ATurret::IsAlert() const
 {
-	if (bIsDisabled || bIsExploding)
-	{
-		return;
-	}
-
-	const float Now = GetWorld()->GetTimeSeconds();
-	const FVector Eye = PitchPivot->GetComponentLocation();
-	APawn* Player = FindPlayerTarget();
-
-	bool bCanSee = false;
-	if (Player)
-	{
-		const FVector PlayerLoc = Player->GetActorLocation();
-		const bool bTracking = AlertState != ETurretAlertState::Idle;
-		// The cone only matters for acquiring the player; once alerted we keep tracking in 360 degrees.
-		const bool bInRange = FVector::DistSquared(Eye, PlayerLoc) <= FMath::Square(DetectionRange);
-		const bool bInCone = bTracking || IsInVisionCone(Eye, PlayerLoc);
-		bCanSee = bInRange && bInCone && HasLineOfSight(Eye, Player);
-	}
-
-	if (bCanSee)
-	{
-		TargetPawn = Player;
-		LastSeenTime = Now;
-		LastKnownTargetLocation = Player->GetActorLocation() + Player->GetVelocity() * LeadTime;
-
-		if (AlertState == ETurretAlertState::Idle)
-		{
-			SuspicionStartTime = Now;
-			SetAlertState(ETurretAlertState::Suspicious);
-		}
-		else if (AlertState == ETurretAlertState::Suspicious && Now - SuspicionStartTime >= ReactionDelay)
-		{
-			SetAlertState(ETurretAlertState::Firing);
-		}
-	}
-	else if (AlertState != ETurretAlertState::Idle && Now - LastSeenTime >= LoseSightTime)
-	{
-		ForgetTarget();
-	}
+	return SightComponent->GetState() != ESightState::Idle;
 }
 
-APawn* ATurret::FindPlayerTarget() const
+void ATurret::HandleSightChanged(ESightState NewState)
 {
-	ALockdownCharacter* Character = Cast<ALockdownCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-	if (!Character)
+	if (NewState == ESightState::Alerted && !bIsDisabled)
 	{
-		return nullptr;
-	}
-	const UHealthComponent* TargetHealth = Character->GetHealthComponent();
-	return (TargetHealth && TargetHealth->IsDead()) ? nullptr : Character;
-}
-
-bool ATurret::IsInVisionCone(const FVector& Eye, const FVector& TargetLocation) const
-{
-	const FVector ToTarget = (TargetLocation - Eye).GetSafeNormal();
-	const float CosHalfAngle = FMath::Cos(FMath::DegreesToRadians(HalfAngleDegrees));
-	return FVector::DotProduct(PitchPivot->GetForwardVector(), ToTarget) >= CosHalfAngle;
-}
-
-bool ATurret::HasLineOfSight(const FVector& Eye, AActor* Target) const
-{
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TurretLOS), false, this);
-
-	// Trace to body centre and to the upper body, so a player peeking over cover is still seen.
-	const FVector Centre = Target->GetActorLocation();
-	FVector Origin, Extent;
-	Target->GetActorBounds(true, Origin, Extent);
-	const FVector Points[2] = { Centre, FVector(Centre.X, Centre.Y, Centre.Z + Extent.Z * 0.8f) };
-
-	for (const FVector& Point : Points)
-	{
-		FHitResult Hit;
-		const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Point, ECC_Visibility, Params);
-		// Player capsules usually ignore Visibility (no hit); a hit on the player also counts as seen.
-		if (!bBlocked || Hit.GetActor() == Target)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-void ATurret::SetAlertState(ETurretAlertState NewState)
-{
-	if (AlertState == NewState)
-	{
-		return;
-	}
-	AlertState = NewState;
-
-	if (NewState == ETurretAlertState::Firing)
-	{
-		// First shot happens next frame; the ReactionDelay was already served in Suspicious.
+		// First shot next frame; the ReactionDelay was already served while Suspicious.
 		GetWorldTimerManager().SetTimer(FireTimer, this, &ATurret::Fire, FireInterval, true, 0.f);
 	}
 	else
@@ -271,22 +187,13 @@ void ATurret::SetAlertState(ETurretAlertState NewState)
 	}
 }
 
-void ATurret::ForgetTarget()
-{
-	TargetPawn.Reset();
-	SetAlertState(ETurretAlertState::Idle);
-}
-
 // ---------------------------------------------------------------- firing
 
 bool ATurret::CanFire() const
 {
-	if (bIsDisabled || bIsExploding || AlertState != ETurretAlertState::Firing)
-	{
-		return false;
-	}
 	// Never shoot at a player we have not actually seen very recently (no firing through walls).
-	return GetWorld()->GetTimeSeconds() - LastSeenTime <= VisionCheckInterval * 2.5f;
+	return !bIsDisabled && !bIsExploding && SightComponent->GetState() == ESightState::Alerted
+		&& SightComponent->HasFreshSight();
 }
 
 void ATurret::Fire()
@@ -313,7 +220,7 @@ void ATurret::Fire()
 		{
 			if (ATurretShell* Shell = GetWorld()->SpawnActor<ATurretShell>(ShellClass, SpawnLocation, SpawnRotation, Params))
 			{
-				Shell->LaunchTowards(LastKnownTargetLocation);
+				Shell->LaunchTowards(SightComponent->GetAimLocation());
 			}
 		}
 	}
@@ -354,10 +261,10 @@ FRotator ATurret::ComputeDesiredAim(float DeltaSeconds)
 		return FRotator(-DisabledDroopPitch, AimRotation.Yaw, 0.f);
 	}
 
-	if (AlertState != ETurretAlertState::Idle)
+	if (IsAlert())
 	{
 		// Aim in actor space so the turret works when mounted on a rotated actor.
-		const FVector ToTarget = LastKnownTargetLocation - PitchPivot->GetComponentLocation();
+		const FVector ToTarget = SightComponent->GetAimLocation() - PitchPivot->GetComponentLocation();
 		const FVector LocalDir = GetActorTransform().InverseTransformVectorNoScale(ToTarget.GetSafeNormal());
 		FRotator Desired = LocalDir.Rotation();
 		Desired.Pitch = FMath::Clamp(Desired.Pitch, -MaxPitchDown, MaxPitchUp);
@@ -382,11 +289,11 @@ void ATurret::UpdateAim(float DeltaSeconds)
 
 FLinearColor ATurret::GetStateColor() const
 {
-	switch (AlertState)
+	switch (SightComponent->GetState())
 	{
-	case ETurretAlertState::Suspicious: return SuspiciousColor;
-	case ETurretAlertState::Firing:     return FiringColor;
-	default:                            return IdleColor;
+	case ESightState::Suspicious: return SuspiciousColor;
+	case ESightState::Alerted:    return FiringColor;
+	default:                      return IdleColor;
 	}
 }
 
@@ -395,7 +302,7 @@ void ATurret::UpdateLight(float DeltaSeconds)
 	float TargetIntensity = 0.f; // disabled = lights out
 	if (!bIsDisabled)
 	{
-		TargetIntensity = (AlertState == ETurretAlertState::Idle) ? IdleLightIntensity : AlertLightIntensity;
+		TargetIntensity = IsAlert() ? AlertLightIntensity : IdleLightIntensity;
 	}
 
 	CurrentLightColor = FMath::CInterpTo(CurrentLightColor, bIsDisabled ? FLinearColor::Black : GetStateColor(), DeltaSeconds, LightColorInterpSpeed);
@@ -425,10 +332,8 @@ void ATurret::Disable()
 		return;
 	}
 	bIsDisabled = true;
-	GetWorldTimerManager().ClearTimer(VisionTimer);
+	SightComponent->SetSightEnabled(false);
 	GetWorldTimerManager().ClearTimer(FireTimer);
-	TargetPawn.Reset();
-	AlertState = ETurretAlertState::Idle;
 }
 
 void ATurret::HandleDeath()
@@ -444,7 +349,7 @@ void ATurret::Explode()
 	}
 	bIsExploding = true;
 	bIsDisabled = true;
-	GetWorldTimerManager().ClearTimer(VisionTimer);
+	SightComponent->SetSightEnabled(false);
 	GetWorldTimerManager().ClearTimer(FireTimer);
 	SetActorEnableCollision(false);
 

@@ -331,7 +331,7 @@ def spawn_turret(name, ttype, x, y, yaw):
     spawn_pedestal(name.replace("Turret", "Pedestal"), x, y)
     t = spawn_class(load_cls("Turret"), name, "Turrets", vec(x, y, PEDESTAL_H), rot(yaw=yaw))
     t.set_editor_property("turret_type", getattr(unreal.TurretType, ttype))
-    t.set_editor_property("detection_range", TURRET_DETECTION_RANGE)
+    t.get_component_by_class(unreal.SightComponent).set_editor_property("detection_range", TURRET_DETECTION_RANGE)
     return t
 
 
