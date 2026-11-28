@@ -38,6 +38,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Lockdown|Turret")
 	bool IsDisabled() const { return bIsDisabled; }
 
+	/** True once the sight component has seen the player (Suspicious or Alerted). */
+	bool IsAlert() const;
+
+	bool IsExploding() const { return bIsExploding; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -122,6 +127,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Lockdown|Aim")
 	float IdleSweepAngle = 60.f;
 
+	/** Head pitch while idle (negative looks down), for turrets mounted above the player. */
+	UPROPERTY(EditAnywhere, Category = "Lockdown|Aim")
+	float IdlePitch = 0.f;
+
 	/** Idle sweep speed in radians/second of the sine phase. */
 	UPROPERTY(EditAnywhere, Category = "Lockdown|Aim")
 	float IdleSweepSpeed = 0.5f;
@@ -192,7 +201,6 @@ protected:
 private:
 	UFUNCTION()
 	void HandleSightChanged(ESightState NewState);
-	bool IsAlert() const;
 
 	// Firing
 	void Fire();

@@ -51,6 +51,7 @@ HAZARD_H = 200.0
 GATE_Z = 0.0
 TERMINAL_Z = 0.0
 PICKUP_Z = 70.0
+DRONE_Z = 380.0
 TURRET_DETECTION_RANGE = 3500.0  # C++ default (2000) is too short for the scaled rooms
 
 LIGHT_STEP = 800.0
@@ -74,6 +75,7 @@ SECTIONS = [
                (900, 150, (60, 400, COVER_LOW_H)), (1100, -300, (200, 200, ROOM_H)),
                (1300, 250, (150, 150, 150)), (1350, 100, (150, 150, 150))],
         turrets=[("SMALL", 1650, -500, 160), ("SMALL", 1650, 500, 200)],
+        drones=[("sec", 300, -550, [(1100, 0), (1100, 1100), (0, 1100)])],
         red_lights=[(600, -600), (600, 600), (1500, -600), (1500, 600)],
         pickups=[("overcharge", "haz", 1350, 0), ("grenade", "sec", 300, -550), ("health", "ctl", 300, 250)],
         terminal=(800, 0),
@@ -88,6 +90,7 @@ SECTIONS = [
                (1000, -200, (150, 150, 150)), (1000, 250, (150, 150, 150))],
         turrets=[("SMALL", 2700, 150, 180, "haz"),     # watches the pit and the acid
                  ("MEDIUM", 1500, -550, 160), ("MEDIUM", 1500, 550, 200), ("SMALL", 1100, 720, 215)],
+        drones=[("haz", 300, 0, [(2200, 0)]), ("sec", 150, 500, [(1600, 0), (1600, -1000), (0, -1000)])],
         red_lights=[(500, -700), (500, 700), (1300, -700), (1300, 700)],
         pickups=[("grenade", "haz", 1550, 0), ("health", "sec", 150, -650), ("grenade", "sec", 300, 650),
                  ("health", "ctl", 300, -250)],
@@ -103,6 +106,7 @@ SECTIONS = [
                (2100, -1000, (200, 200, ROOM_H)), (2100, 1000, (200, 200, ROOM_H))],
         turrets=[("LARGE", 2700, -800, 170), ("LARGE", 2700, 800, 190), ("MEDIUM", 2500, 0, 180),
                  ("SMALL", 1800, -1050, 150), ("SMALL", 1800, 1050, 210)],
+        drones=[("sec", 600, -800, [(2000, 0)]), ("sec", 2600, 800, [(-2000, 0)])],
         red_lights=[(500, -1000), (500, 1000), (1500, -1000), (1500, 1000), (2500, -1000), (2500, 1000)],
         pickups=[("overcharge", "haz", 1500, 0), ("health", "sec", 200, -1000), ("grenade", "sec", 200, 1000),
                  ("health", "ctl", 300, 0)],
@@ -123,6 +127,7 @@ def scaled_section(sec):
     out["hazards"] = [(kind, rk, dx * k, dy * k, lx * k, ly * k) for kind, rk, dx, dy, lx, ly in sec["hazards"]]
     out["cover"] = [(dx * k, dy * k, (sx * k, sy * k, sz)) for dx, dy, (sx, sy, sz) in sec["cover"]]
     out["turrets"] = [(t[0], t[1] * k, t[2] * k) + tuple(t[3:]) for t in sec["turrets"]]
+    out["drones"] = [(rk, dx * k, dy * k, [(px * k, py * k) for px, py in pts]) for rk, dx, dy, pts in sec.get("drones", [])]
     out["red_lights"] = [(dx * k, dy * k) for dx, dy in sec["red_lights"]]
     out["pickups"] = [(kind, rk, dx * k, dy * k) for kind, rk, dx, dy in sec["pickups"]]
     for key in ("terminal",):
@@ -345,6 +350,13 @@ def spawn_hazard(kind, name, room, dx, dy, lx, ly):
     return a
 
 
+def spawn_drone(name, x, y, patrol):
+    d = spawn_class(load_cls("SecurityDrone"), name, "Drones", vec(x, y, DRONE_Z))
+    d.set_editor_property("patrol_points", [vec(px, py, 0) for px, py in patrol])
+    d.get_component_by_class(unreal.SightComponent).set_editor_property("detection_range", TURRET_DETECTION_RANGE)
+    return d
+
+
 PICKUP_CLASSES = {"health": "HealthPickup", "overcharge": "OverchargePickup", "grenade": "GrenadeAmmoPickup"}
 
 
@@ -401,6 +413,10 @@ def build_section(sec, x0):
         ttype, dx, dy, yaw = t[:4]
         room = rooms[t[4]] if len(t) > 4 else scr
         turrets.append(spawn_turret("Turret_S%d_%02d" % (sid, i), ttype, room.x0 + dx, dy, yaw))
+
+    # --- drones (terminals disable them like turrets)
+    for i, (rk, dx, dy, patrol) in enumerate(sec["drones"], 1):
+        turrets.append(spawn_drone("Drone_S%d_%02d" % (sid, i), rooms[rk].x0 + dx, dy, patrol))
 
     # --- pickups
     for i, (kind, rk, dx, dy) in enumerate(sec["pickups"], 1):

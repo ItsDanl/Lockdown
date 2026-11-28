@@ -49,6 +49,9 @@ UENUM(BlueprintType) enum class EMatchResult : uint8 { None, Won, LostHealth, Lo
   Vision via `USightComponent` (eye = head pivot), fires while Alerted. Idle sweep rotation when no target. `bIsDisabled` → stops; `Disable()` called by terminal.
   Has UHealthComponent; on death explode + destroy. Visual: base cylinder + rotating head cube + barrel; light that turns red when alerted.
   `UPROPERTY ATerminal* ControllingTerminal` not needed — terminals hold turret refs.
+- `ASecurityDrone` (World/): ATurret subclass (Small preset, no pedestal, rotors). Loops `TArray<FVector> PatrolPoints`
+  (MakeEditWidget, relative to placement) at PatrolSpeed while Idle; hovers and shoots while the sight is alert.
+  Terminals disable it like a turret; a disabled drone sinks to the floor.
 - `ATerminal` (World/): has HealthComponent (100). `UPROPERTY(EditInstanceOnly) TArray<ATurret*> ControlledTurrets;`
   `UPROPERTY(EditInstanceOnly) ALevelGate* GateToOpen;` On destroyed: Disable all turrets, open gate, notify GameMode.
 - `ALevelGate` (World/): door that slides open (timeline-free: interp in Tick only while opening).
