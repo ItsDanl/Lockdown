@@ -11,8 +11,8 @@
 
 namespace
 {
-	constexpr float EngineShapeSize = 100.f; // BasicShapes are 100uu across
-	constexpr float LightRadius = 400.f;
+	constexpr float HazardShapeSize = 100.f; // BasicShapes are 100uu across
+	constexpr float HazardLightRadius = 400.f;
 }
 
 AHazardZone::AHazardZone()
@@ -34,7 +34,7 @@ AHazardZone::AHazardZone()
 
 	ZoneLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ZoneLight"));
 	ZoneLight->SetupAttachment(TriggerBox);
-	ZoneLight->SetAttenuationRadius(LightRadius);
+	ZoneLight->SetAttenuationRadius(HazardLightRadius);
 	ZoneLight->SetCastShadows(false);
 
 	UpdateVisualLayout();
@@ -53,7 +53,7 @@ void AHazardZone::UpdateVisualLayout()
 {
 	// Default: a cube that fills the trigger box exactly.
 	VisualMesh->SetRelativeLocation(FVector::ZeroVector);
-	VisualMesh->SetRelativeScale3D(BoxExtent * 2.f / EngineShapeSize);
+	VisualMesh->SetRelativeScale3D(BoxExtent * 2.f / HazardShapeSize);
 }
 
 void AHazardZone::BeginPlay()
